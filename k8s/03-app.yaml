@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: application-config
+  namespace: student-27
+data:
+  MAX_NUMBER: "1000000"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application
+  namespace: student-27
+  labels:
+    app: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: application
+  template:
+    metadata:
+      labels:
+        app: application
+    spec:
+      containers:
+        - name: application
+          image: maccoffe27/number_app:3.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5678
+              name: http
+          env:
+            - name: PORT
+              value: "5678"
+            - name: MAX_NUMBER
+              valueFrom:
+                configMapKeyRef:
+                  name: application-config
+                  key: MAX_NUMBER
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: database-auth
+                  key: database-url
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5678
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5678
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: application
+  namespace: student-27
+  labels:
+    app: application
+spec:
+  type: NodePort
+  selector:
+    app: application
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5678
+      protocol: TCP
