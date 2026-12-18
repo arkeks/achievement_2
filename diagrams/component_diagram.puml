@@ -1,0 +1,50 @@
+@startuml component_diagram
+title Диаграмма компонентов: number_app (namespace student-27)
+
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype ortho
+left to right direction
+
+component "Клиент\n(браузер, curl, Postman)" as Client <<client>>
+
+node "Kubernetes: namespace student-27, node-27" as K8s {
+
+  component "Ingress (Traefik)\nhost: student-27.local, path: /" as Ingress <<веб-сервер>>
+
+  component "Service: application\nNodePort, 80 -> 5678" as SvcApp <<service>>
+
+  node "Pod: application" as PodApp {
+    component "Flask-приложение (app.py)\nPython 3.9, порт 5678" as Flask <<сервер приложений>>
+    interface "REST API\nPOST /process, /increment\nGET /health, /status\nPOST /reset" as IApi
+    Flask - IApi
+  }
+
+  component "ConfigMap: application-config\nMAX_NUMBER" as CM <<config>>
+  component "Secret: database-auth\ndatabase-url, database-name,\ndatabase-user, password" as Secret <<secret>>
+
+  component "Service: postgres\nClusterIP, 5432" as SvcPg <<service>>
+
+  node "Pod: postgres" as PodPg {
+    component "PostgreSQL 16\nБД appdb, таблица processed_numbers" as PG <<база данных>>
+    interface "SQL / TCP 5432" as ISql
+    PG - ISql
+  }
+
+  storage "Persistent Volume" as Vol <<volume>>
+}
+
+Client --> Ingress : HTTP
+Ingress --> SvcApp : HTTP :80
+SvcApp --> IApi : HTTP :5678
+
+CM ..> Flask : env MAX_NUMBER
+Secret ..> Flask : env DATABASE_URL
+Secret ..> PG : env POSTGRES_DB,\nPOSTGRES_USER,\nPOSTGRES_PASSWORD
+
+Flask --> SvcPg : psycopg2, TCP 5432
+SvcPg --> ISql
+PG --> Vol : /var/lib/postgresql/data
+
+@enduml

@@ -1,0 +1,71 @@
+@startuml sequence_diagram
+title Диаграмма последовательностей: POST /increment (аналогично /process)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+autonumber
+
+actor "Клиент" as Client
+participant "Ingress\n(Traefik)" as Ingress
+participant "Service\napplication:80" as Svc
+participant "Flask-приложение\n(app.py :5678)" as Flask
+database "PostgreSQL\n(appdb)" as PG
+
+Client -> Ingress : POST /increment {number: N}
+activate Ingress
+Ingress -> Svc : маршрутизация / -> :80
+activate Svc
+Svc -> Flask : проксирование 80 -> 5678
+activate Flask
+
+Flask -> Flask : валидация N:\ntype(N) is int, N >= 0, N <= MAX_NUMBER
+
+alt N некорректен
+  Flask --> Svc : 400 Bad Request
+  Svc --> Ingress : 400
+  Ingress --> Client : 400
+else N корректен
+  loop до 5 попыток, пауза 5 с
+    Flask -> PG : psycopg2.connect()
+  end
+
+  Flask -> PG : SELECT number FROM processed_numbers\nWHERE number = N
+  PG --> Flask : строка / пусто
+
+  alt число уже обработано
+    Flask --> Client : 400 Number N has already been processed
+  else число новое
+    Flask -> PG : SELECT MAX(number) FROM processed_numbers
+    PG --> Flask : max_number / NULL
+
+    alt N < max_number
+      Flask --> Client : 400 Number N is less than last processed number
+    else N >= max_number или таблица пуста
+      Flask -> Flask : result = N * 2
+      Flask -> PG : INSERT INTO processed_numbers (number, result)
+      alt успешный INSERT
+        Flask -> PG : COMMIT
+        PG --> Flask : OK
+        Flask --> Svc : 200 {original_number: N, result: 2N, message}
+        Svc --> Ingress : 200
+        Ingress --> Client : 200 {original_number, result, message}
+      else UniqueViolation (гонка запросов)
+        PG --> Flask : ошибка UNIQUE
+        Flask -> PG : ROLLBACK
+        Flask --> Client : 400 Number N has already been processed
+      end
+    end
+  end
+end
+
+Flask -> PG : close connection
+deactivate Flask
+deactivate Svc
+deactivate Ingress
+
+note over Flask, PG
+  Любая непредвиденная ошибка -> 500 Internal server error
+end note
+
+@enduml
