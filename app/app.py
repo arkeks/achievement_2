@@ -118,7 +118,7 @@ def increment_number():
             conn.close()
             return jsonify({'error': error_msg}), 400
 
-        result = number * 2
+        result = number + 1
 
         try:
             cur.execute(
